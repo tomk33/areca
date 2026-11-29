@@ -22,6 +22,7 @@ import (
 	"github.com/quic-go/quic-go"
 	"github.com/tomk33/areca/internal/database"
 	"github.com/tomk33/areca/internal/identity"
+	"golang.org/x/sync/errgroup"
 
 	// database imports
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -374,8 +375,20 @@ func runMessaging(conn *quic.Conn, isInitiator bool) error {
 	fmt.Println("Messaging session established.")
 	fmt.Println("Type /quit to end the session.")
 
-	go func() { receiveMessages(stream) }()
-	go func() { readAndSendInputMessage(stream) }()
+	errs, _ := errgroup.WithContext(context.Background())
+
+	errs.Go(func() error {
+		receiveMessages(stream)
+		return nil
+	})
+	errs.Go(func() error {
+		readAndSendInputMessage(stream)
+		return nil
+	})
+
+	if err := errs.Wait(); err != nil {
+		return err
+	}
 
 	return nil
 }
