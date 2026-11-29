@@ -331,28 +331,33 @@ func createTLSCfg(cert tls.Certificate, peerKey []byte, isServer bool) *tls.Conf
 // Checks that the presented cert belongs to the trusted device
 func verifyPeer(state tls.ConnectionState, peerKey []byte) error {
 	if len(state.PeerCertificates) == 0 {
-		return errors.New("peer did not present a certificate")
+		return errors.New("Peer did not present a certificate")
 	}
 
 	cert := state.PeerCertificates[0]
 
-	// Check that the cert is the expected public key
+	// Checks that the cert is the expected public key
 	if !bytes.Equal(cert.RawSubjectPublicKeyInfo, peerKey) {
-		return errors.New("peer public key does not match trusted device")
+		return errors.New("Verification error: Peer public key does not match trusted device")
 	}
 
-	if time.Now().Before(cert.NotBefore) || time.Now().After(cert.NotAfter) {
-		return errors.New("peer certificate has expired or is not yet valid")
+	/*
+		Time is stored once and used relative to that to avoid any case where the switch between times may give 2 different times for before and after
+	*/
+	// Validates time currently to the signature's
+	now := time.Now()
+	if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
+		return errors.New("Verification error: Peer certificate is expired or not yet valid")
 	}
 
-	// Ensure the cert can be used for digital signatures
+	// Ensures the cert can be used for digital signatures
 	if cert.KeyUsage&x509.KeyUsageDigitalSignature == 0 {
-		return errors.New("peer certificate does not permit digital signatures")
+		return errors.New("Verification error: Peer certificate does not permit digital signatures")
 	}
 
-	// Verify the certs self signature
+	// Verifies the certs self signature
 	if err := cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature); err != nil {
-		return errors.New("invalid peer certificate signature")
+		return fmt.Errorf("Verification error: Invalid peer certificate signature: %w", err)
 	}
 
 	return nil
