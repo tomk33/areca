@@ -141,7 +141,7 @@ func run(listenAddr, peerAddr, peerDeviceID string) error {
 	// Handling context for messaging service
 	// --------------------------------------
 	var conn *quic.Conn
-	var isInitiator bool
+	var isInitiator bool = false
 
 	// Either make a conn or wait for one
 	if peerAddr != "" {
@@ -356,6 +356,41 @@ func verifyPeer(state tls.ConnectionState, peerKey []byte) error {
 	return nil
 }
 
-func runMessaging(conn *quic.Conn, initiator bool) error {
+func runMessaging(conn *quic.Conn, isInitiator bool) error {
+	var stream *quic.Stream
+	stream, err := openStream(conn, isInitiator)
+	if err != nil {
+		return fmt.Errorf("Could not open stream")
+	}
+	defer stream.Close()
+
+	////////////----------
+
 	return nil
+}
+
+func openStream(conn *quic.Conn, isInitiator bool) (*quic.Stream, error) {
+	var stream *quic.Stream
+    var err error
+    
+    // Deferred logging that always runs
+    defer func() {
+        if err != nil {
+            log.Printf("Failed for initiator = %v: %w", isInitiator, err)
+        }
+    }()
+    
+	// Opens or accepts stream
+    if isInitiator {
+        stream, err = conn.OpenStreamSync(context.Background())
+    } else {
+        stream, err = conn.AcceptStream(context.Background())
+    }
+    
+    if err != nil {
+        return nil, err
+    }
+    
+    log.Printf("Successful. Stream ID: %d, stream: %v", stream.StreamID(), stream)
+    return stream, nil
 }
