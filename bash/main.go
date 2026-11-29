@@ -2,6 +2,7 @@ package main
 
 import (
 	// go imports
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -10,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -364,33 +366,65 @@ func runMessaging(conn *quic.Conn, isInitiator bool) error {
 	}
 	defer stream.Close()
 
-	////////////----------
+	fmt.Println("Messaging session established.")
+	fmt.Println("Type /quit to end the session.")
+
+	go func() { receiveMessages(stream) }()
+	go func() { readAndSendInputMessage(stream) }()
 
 	return nil
 }
 
 func openStream(conn *quic.Conn, isInitiator bool) (*quic.Stream, error) {
 	var stream *quic.Stream
-    var err error
-    
-    // Deferred logging that always runs
-    defer func() {
-        if err != nil {
-            log.Printf("Failed for initiator = %v: %w", isInitiator, err)
-        }
-    }()
-    
+	var err error
+
+	// Deferred logging that always runs
+	defer func() {
+		if err != nil {
+			log.Printf("Failed for initiator = %v: %v", isInitiator, err)
+		}
+	}()
+
 	// Opens or accepts stream
-    if isInitiator {
-        stream, err = conn.OpenStreamSync(context.Background())
-    } else {
-        stream, err = conn.AcceptStream(context.Background())
-    }
-    
-    if err != nil {
-        return nil, err
-    }
-    
-    log.Printf("Successful. Stream ID: %d, stream: %v", stream.StreamID(), stream)
-    return stream, nil
+	if isInitiator {
+		stream, err = conn.OpenStreamSync(context.Background())
+	} else {
+		stream, err = conn.AcceptStream(context.Background())
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	log.Printf("Successful. Stream ID: %d, stream: %v", stream.StreamID(), stream)
+	return stream, nil
+}
+
+func readAndSendInputMessage(w io.Writer) error {
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		msg := scanner.Text()
+		if msg == "/quit" {
+			return fmt.Errorf("Session quit by user.")
+		}
+		_, err := fmt.Fprintln(w, msg)
+		if err != nil {
+			return err
+		}
+	}
+	return scanner.Err()
+}
+
+// Continuously reads and prints the incoming messages from the peer
+func receiveMessages(r io.Reader) error {
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		fmt.Println("\nPeer:", scanner.Text())
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	fmt.Println("Peer disconnected from chat.")
+	return nil
 }
