@@ -17,7 +17,7 @@ import (
 )
 
 type DeviceRegister struct {
-	DeviceID   string `json:"deviceId"`
+	ArecaIP    string `json:"arecaip"` // Areca IP for each device on the overlay network
 	Username   string `json:"username"`
 	DeviceName string `json:"deviceName"`
 	PublicKey  string `json:"publicKey"`
@@ -37,8 +37,7 @@ func RegisterDevice(id identity.Identity, device *LocalDevice) error {
 		return fmt.Errorf("username and device name cannot be empty")
 	}
 
-	// Neatening of inputs
-	username = strings.TrimSpace(username)
+	username = strings.TrimSpace(username) // neatened input
 	deviceName = strings.TrimSpace(deviceName)
 
 	publicKey, err := id.PublicKey()
@@ -47,7 +46,7 @@ func RegisterDevice(id identity.Identity, device *LocalDevice) error {
 	}
 
 	registrationDoc := DeviceRegister{
-		DeviceID:   device.DeviceID,
+		ArecaIP:    device.ArecaIP,
 		Username:   username,
 		DeviceName: deviceName,
 		PublicKey:  string(publicKey),

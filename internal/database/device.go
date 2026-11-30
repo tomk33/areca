@@ -2,19 +2,25 @@ package database
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
+	"math/rand/v2"
 	"os"
-	"os/exec"
 	"path/filepath"
 )
 
 type LocalDevice struct {
-	DeviceID   string `json:"deviceId"`
+	ArecaIP    string `json:"arecaip"` // Areca IP for each device on the overlay network
 	Username   string `json:"username"`
 	DeviceName string `json:"deviceName"`
 }
 
-func LoadOrCreateDevice() (*LocalDevice, error) {
+const (
+	ipPrefix  = "300"
+	maxSuffix = 64
+)
+
+func LoadOrCreateDevice(accountUname string) (*LocalDevice, error) {
 	cfgDir, err := os.UserConfigDir()
 	if err != nil {
 		return nil, err
@@ -45,14 +51,12 @@ func LoadOrCreateDevice() (*LocalDevice, error) {
 		return nil, err
 	}
 
-	// Generating and setting new UUID
-	newUUID, err := exec.Command("uuidgen").Output()
+	newArecaIP, err := GenerateNewIP(accountUname)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
-	device := &LocalDevice{
-		DeviceID: string(newUUID),
-	}
+
+	device := &LocalDevice{ArecaIP: string(newArecaIP)}
 
 	data, err = json.Marshal(device)
 	if err != nil {
@@ -66,4 +70,31 @@ func LoadOrCreateDevice() (*LocalDevice, error) {
 	}
 
 	return device, nil
+}
+
+func GenerateNewIP(accountUname string) ([]byte, error) {
+	user, isValid, err := GetOrValidateUser(accountUname)
+	if err != nil {
+		return nil, err
+	}
+	if !isValid {
+		log.Fatal("No matching user found in database. Error in 'main.go' creation of user account")
+	}
+
+	// Build the set of taken IPs
+	used := make(map[string]struct{}, len(user.Devices))
+	for _, device := range user.Devices {
+		used[device.ArecaIP] = struct{}{} // ArecaIP must be a string
+	}
+
+	for {
+		ip1 := rand.IntN(maxSuffix) + 1
+		ip2 := rand.IntN(maxSuffix) + 1
+
+		guessIP := fmt.Sprintf("%s.%d.%d", ipPrefix, ip1, ip2)
+		_, taken := used[guessIP]
+		if !taken {
+			return []byte(guessIP), nil
+		}
+	}
 }
