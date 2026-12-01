@@ -16,8 +16,8 @@ type LocalDevice struct {
 }
 
 const (
-	ipPrefix  = "300"
-	maxSuffix = 64
+	ipPrefix  = "100.64"
+	maxSuffix = 64 // Cap on number of devices allowed in network (4096 to be precise)
 )
 
 func LoadOrCreateDevice(accountUname string) (*LocalDevice, error) {
