@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 
@@ -14,11 +13,18 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
+// User can set the mongoDB URI here or set it as an os constant before running code (if latter is chosen set URI as MONGODB_URI)
+const (
+	MONGODB_URI = ""
+)
+
+var uri string
+
 // MAYBE TRY util. TO GET THESE FROM main.go?????????????
 type User struct {
-	ID       string   `json:"_id"`      // MongoDB ID
-	Username string   `json:"username"` // User's name/identifier
-	Devices  []Device `json:"deviceid"` // List of devices owned by this user
+	ID              string   `bson:"account_id"`
+	AccountUsername string   `bson:"account_uname"`
+	Devices         []Device `bson:"devices"`
 }
 
 // Device represents a device owned by a user
@@ -28,15 +34,15 @@ type Device struct {
 	PublicKey interface{} `json:"publickey"`  // Public key data (can be PEM string)
 }
 
-func DBLoadSave() error {
+func DBLoadSave(folder string, file string) error {
 	rootDir, err := os.UserConfigDir()
 	if err != nil {
 		return err
 	}
 
-	usersDir := filepath.Join(rootDir, "Areca", "database")
+	usersDir := filepath.Join(rootDir, "Areca", folder)
 
-	usersDirPath := filepath.Join(usersDir, "users.json")
+	usersDirPath := filepath.Join(usersDir, file)
 	_, usersGetErr := os.Stat(usersDirPath)
 	usersExists := usersGetErr == nil
 
@@ -49,22 +55,19 @@ func DBLoadSave() error {
 		}
 
 		// Make blank json file for later writing of data
-		newPath := filepath.Join(usersDir, "users.json")
+		newPath := filepath.Join(usersDir, file)
 		if err = os.WriteFile(newPath, []byte{}, 0600); err != nil {
 			return err
 		}
 	}
 
-	// When dir exists set path to users.json
-	usersJsonPath := filepath.Join(usersDir, "users.json")
+	//
+	// Opening new client for db
+	//
 
-	var uri string
-
-	// ----------------------------
-	// ENTER DATABASE URI BELOW ...
-	// ----------------------------
+	// Get URI from os constant or from constant defined above in code
 	if uri = os.Getenv("MONGODB_URI"); uri == "" {
-		log.Fatal("You must set your 'MONGODB_URI' environment variable. See\n\t https://docs.mongodb.com/drivers/go/current/usage-examples/")
+		uri = MONGODB_URI
 	}
 
 	// Uses the SetServerAPIOptions() method to set the Stable API version to 1
@@ -84,6 +87,100 @@ func DBLoadSave() error {
 			panic(err)
 		}
 	}()
+
+	//
+	// Getting current local version of db and storing in mongo
+	//
+
+	// When dir exists set path to file
+	usersJsonPath := filepath.Join(usersDir, file)
+
+	coll := client.Database("arecadb").Collection("users")
+
+	cursor, err := coll.Find(context.Background(), bson.D{})
+	if err != nil {
+		return err
+	}
+	defer cursor.Close(context.Background())
+
+	var users []bson.M
+	err = cursor.All(context.Background(), &users)
+	if err != nil {
+		return err
+	}
+
+	jsonData, err := json.Marshal(users)
+	if err != nil {
+		return err
+	}
+
+	if err = os.WriteFile(usersJsonPath, jsonData, 0600); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func DBUserAdd(folder string, file string) error {
+	rootDir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+
+	usersDir := filepath.Join(rootDir, "Areca", folder)
+
+	usersDirPath := filepath.Join(usersDir, file)
+	_, usersGetErr := os.Stat(usersDirPath)
+	usersExists := usersGetErr == nil
+
+	// Dir made if it doesn't exist
+	if !usersExists {
+		// Make directory
+		err = os.MkdirAll(usersDir, 0700)
+		if err != nil {
+			return err
+		}
+
+		// Make blank json file for later writing of data
+		newPath := filepath.Join(usersDir, file)
+		if err = os.WriteFile(newPath, []byte{}, 0600); err != nil {
+			return err
+		}
+	}
+
+	//
+	// Opening new client for db
+	//
+
+	// Get URI from os constant or from constant defined above in code
+	if uri = os.Getenv("MONGODB_URI"); uri == "" {
+		uri = MONGODB_URI
+	}
+
+	// Uses the SetServerAPIOptions() method to set the Stable API version to 1
+	serverAPI := options.ServerAPI(options.ServerAPIVersion1)
+
+	// Defines the options for the MongoDB client
+	opts := options.Client().ApplyURI(uri).SetServerAPIOptions(serverAPI)
+
+	// Creates a new client and connects to the server
+	client, err := mongo.Connect(opts)
+
+	if err != nil {
+		panic(err)
+	}
+	defer func() {
+		if err = client.Disconnect(context.TODO()); err != nil {
+			panic(err)
+		}
+	}()
+
+	//
+	// Getting current local version of db and storing in mongo
+	//
+
+	// When dir exists set path to file
+	usersJsonPath := filepath.Join(usersDir, file)
 
 	coll := client.Database("arecadb").Collection("users")
 
@@ -172,7 +269,7 @@ func GetOrValidateUser(accountUname string) (*User, bool, error) {
 	var targetUser *User = nil
 
 	for _, user := range users {
-		if user.ID == accountUname {
+		if user.AccountUsername == accountUname {
 			targetUser = &user
 			break // User found so loop exited
 		}

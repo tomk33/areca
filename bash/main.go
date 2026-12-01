@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -26,9 +29,9 @@ import (
 
 // User represents a user account with multiple devices
 type User struct {
-	ID       string   `json:"_id"`      // MongoDB ID
-	Username string   `json:"username"` // User's name/identifier
-	Devices  []Device `json:"deviceid"` // List of devices owned by this user
+	ID              string   `bson:"account_id"`
+	AccountUsername string   `bson:"account_uname"`
+	Devices         []Device `bson:"devices"`
 }
 
 // Device represents a device owned by a user
@@ -69,16 +72,48 @@ func run(listenAddr, peerAddr, peerDeviceID string) error {
 	}
 
 	accountUname = strings.TrimSpace(accountUname) // neatened input
+	var accountID string
 
-	_, isValid, err := database.GetOrValidateUser(accountUname)
+	userStruct, isValid, err := database.GetOrValidateUser(accountUname)
 	if err != nil {
 		return err
 	}
 
-	if isValid {
-		// Need to sort out the users.json bc users is not setup correctly -----------
+	if isValid == false {
+		accountID = userStruct.ID
 	} else {
-		// Create new user ------------
+		// Generate a new user account ID
+		newUUID, err := exec.Command("uuidgen").Output()
+		if err != nil {
+			log.Fatal(err)
+		}
+
+		// New User struct with ID and account username
+		newUser := User{
+			ID:              string(newUUID),
+			AccountUsername: accountUname,
+		}
+
+		newUserData, err := json.MarshalIndent(newUser, "", "    ")
+		if err != nil {
+			return err
+		}
+
+		cfgDir, err := os.UserConfigDir()
+
+		deviceDir := filepath.Join(cfgDir, "Areca", "database")
+
+		if err := os.MkdirAll(deviceDir, 0700); err != nil {
+			return fmt.Errorf("Failed to create config directory: %w", err)
+		}
+
+		devicePath := filepath.Join(deviceDir, "temp_user.json")
+		if err := os.WriteFile(devicePath, newUserData, 0600); err != nil {
+			return fmt.Errorf("Failed to write temp_user.json: %w", err)
+		}
+
+		// Load the temporary user struct and save to mongo
+		database.DBUserAdd("database", "temp_user.json")
 	}
 
 	// Load or create the device's db info
@@ -89,14 +124,14 @@ func run(listenAddr, peerAddr, peerDeviceID string) error {
 
 	// Register only if this device has not been registered yet
 	if device.Username == "" {
-		err = database.RegisterDevice(id, device)
+		err = database.RegisterDevice(id, device, accountID)
 		if err != nil {
 			return err
 		}
 	}
 
-	// Load and save the current database as a json
-	database.DBLoadSave()
+	// Load the current database and save to mongo
+	database.DBLoadSave("database", "user.json")
 
 	// Create this devices TLS cert
 	cert, err := id.TLSCertificate()
@@ -160,6 +195,7 @@ func run(listenAddr, peerAddr, peerDeviceID string) error {
 	// --------------------------------------
 	// Handling context for messaging service
 	// --------------------------------------
+
 	var conn *quic.Conn
 	var isInitiator bool = false
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/tomk33/areca/internal/identity"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
@@ -23,7 +24,7 @@ type DeviceRegister struct {
 	PublicKey  string `json:"publicKey"`
 }
 
-func RegisterDevice(id identity.Identity, device *LocalDevice) error {
+func RegisterDevice(id identity.Identity, device *LocalDevice, accountID string) error {
 	// Asking user for details of device
 	rdr := bufio.NewReader(os.Stdin)
 
@@ -45,12 +46,16 @@ func RegisterDevice(id identity.Identity, device *LocalDevice) error {
 		return err
 	}
 
-	registrationDoc := DeviceRegister{
+	newDevice := DeviceRegister{
 		ArecaIP:    device.ArecaIP,
 		Username:   username,
 		DeviceName: deviceName,
 		PublicKey:  string(publicKey),
 	}
+
+	// Update current device's username and device name with inputted
+	device.Username = username
+	device.DeviceName = deviceName
 
 	var uri string
 
@@ -80,33 +85,42 @@ func RegisterDevice(id identity.Identity, device *LocalDevice) error {
 	}()
 
 	coll := client.Database("arecadb").Collection("users")
+	filter := bson.M{"account_id": accountID}
+	update := bson.M{
+		"$push": bson.M{"devices": newDevice},
+	}
 
-	result, err := coll.InsertOne(context.TODO(), registrationDoc)
+	result, err := coll.UpdateOne(context.TODO(), filter, update)
+	if err != nil {
+		return fmt.Errorf("Database error during update: %w", err)
+	}
 
-	fmt.Printf("Inserted document with _id: %v\n", result.InsertedID)
+	if result.MatchedCount == 0 {
+		return fmt.Errorf("User %s not found in database", username)
+	}
 
-	// Update current device's username and device name with inputted
-	device.Username = username
-	device.DeviceName = deviceName
-
-	localData, err := json.Marshal(device)
+	// ------------------
+	// Local file syncing
+	// ------------------
+	localData, err := json.MarshalIndent(device, "", "    ")
 	if err != nil {
 		return err
 	}
 
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return err
+	cfgDir, err := os.UserConfigDir()
+
+	deviceDir := filepath.Join(cfgDir, "Areca", "db")
+
+	if err := os.MkdirAll(deviceDir, 0700); err != nil {
+		return fmt.Errorf("Failed to create config directory: %w", err)
 	}
 
-	devicePath := filepath.Join(configDir, "Areca", "db", "device.json")
-
-	err = os.WriteFile(devicePath, localData, 0600)
-	if err != nil {
-		return err
+	devicePath := filepath.Join(deviceDir, "device.json")
+	if err := os.WriteFile(devicePath, localData, 0600); err != nil {
+		return fmt.Errorf("Failed to write device.json: %w", err)
 	}
 
-	fmt.Println("This device is now registered")
-
+	log.Printf("Successfully registered device %s for user %s", deviceName, username)
+	fmt.Println("Registration fully complete.\nMoving to app...")
 	return nil
 }

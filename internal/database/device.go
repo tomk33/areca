@@ -35,12 +35,12 @@ func LoadOrCreateDevice(accountUname string) (*LocalDevice, error) {
 
 	// Reading device.json or creating if doesn't exist
 	devicePath := filepath.Join(dbDir, "device.json")
-	data, err := os.ReadFile(devicePath)
+	deviceData, err := os.ReadFile(devicePath)
 	if err == nil {
 		var device LocalDevice
 
 		// Parse the data to the device structure
-		err = json.Unmarshal(data, &device)
+		err = json.Unmarshal(deviceData, &device)
 		if err != nil {
 			return nil, err
 		}
@@ -58,13 +58,13 @@ func LoadOrCreateDevice(accountUname string) (*LocalDevice, error) {
 
 	device := &LocalDevice{ArecaIP: string(newArecaIP)}
 
-	data, err = json.Marshal(device)
+	marshalledDeviceData, err := json.MarshalIndent(device, "", "    ")
 	if err != nil {
 		return nil, err
 	}
 
 	// Writing data to the device.json file
-	err = os.WriteFile(devicePath, data, 0600)
+	err = os.WriteFile(devicePath, marshalledDeviceData, 0600)
 	if err != nil {
 		return nil, err
 	}
