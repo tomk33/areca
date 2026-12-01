@@ -22,6 +22,7 @@ type DeviceRegister struct {
 	Username   string `json:"username"`
 	DeviceName string `json:"deviceName"`
 	PublicKey  string `json:"publicKey"`
+	Endpoint   string `json:"endpoint"` // Endpoint for device
 }
 
 func RegisterDevice(id identity.Identity, device *LocalDevice, accountID string) error {

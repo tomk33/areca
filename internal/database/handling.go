@@ -32,6 +32,7 @@ type Device struct {
 	ArecaIP   string      `json:"arecaip"`    // Areca IP for each device on the overlay network
 	Name      string      `json:"devicename"` // Human-readable name
 	PublicKey interface{} `json:"publickey"`  // Public key data (can be PEM string)
+	Endpoint  string      `json:"endpoint"`   // Endpoint for device
 }
 
 func DBLoadSave(folder string, file string) error {

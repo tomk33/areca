@@ -24,6 +24,7 @@ import (
 	"github.com/quic-go/quic-go"
 	"github.com/tomk33/areca/internal/database"
 	"github.com/tomk33/areca/internal/identity"
+	"github.com/tomk33/areca/internal/netinfo"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -39,6 +40,7 @@ type Device struct {
 	ArecaIP   string      `json:"arecaip"`    // Areca IP for each device on the overlay network
 	Name      string      `json:"devicename"` // Human-readable name
 	PublicKey interface{} `json:"publickey"`  // Public key data (can be PEM string)
+	Endpoint  string      `json:"endpoint"`   // Endpoint for device
 }
 
 func main() {
@@ -49,10 +51,15 @@ func main() {
 
 	flag.Parse()
 
-	run(*listenAddr, *peerAddr, *peerDeviceID)
+	advertise := flag.String("advertise", "",
+		"public host or host:port peers dial; auto-detected when empty")
+
+	if err := run(*listenAddr, *peerAddr, *peerDeviceID, *advertise); err != nil {
+		log.Fatal(err)
+	}
 }
 
-func run(listenAddr, peerAddr, peerDeviceID string) error {
+func run(listenAddr, peerAddr, peerDeviceID string, advertise string) error {
 	fmt.Println("Starting Areca...")
 
 	// Load this devices persistent id
@@ -79,7 +86,7 @@ func run(listenAddr, peerAddr, peerDeviceID string) error {
 		return err
 	}
 
-	if isValid == false {
+	if isValid {
 		accountID = userStruct.ID
 	} else {
 		// Generate a new user account ID
@@ -116,11 +123,32 @@ func run(listenAddr, peerAddr, peerDeviceID string) error {
 		database.DBUserAdd("database", "temp_user.json")
 	}
 
-	// Load or create the device's db info
+	// Bind the UDP socket early so STUN can ask from the same socket
+	// QUIC will later use
+	udpAddr, err := net.ResolveUDPAddr("udp", listenAddr)
+	if err != nil {
+		return err
+	}
+	udpConn, err := net.ListenUDP("udp", udpAddr)
+	if err != nil {
+		return err
+	}
+	defer udpConn.Close()
+
+	// User specified endpoint wins; otherwise ask STUN how we look outside
+	endpoint := netinfo.AdvertisedHost(advertise, listenAddr)
+
+	if advertise == "" {
+		// CALL FUNC FOR STUN TO GET REAL IP AND PORT !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+	}
+
+	// Load or create the device's db info, now carrying its endpoint
 	device, err := database.LoadOrCreateDevice(accountUname)
 	if err != nil {
 		return err
 	}
+	// Set endpoint for device which will be added later to db
+	device.Endpoint = endpoint
 
 	// Register only if this device has not been registered yet
 	if device.Username == "" {
@@ -134,6 +162,9 @@ func run(listenAddr, peerAddr, peerDeviceID string) error {
 	database.DBLoadSave("database", "user.json")
 
 	// Create this devices TLS cert
+	//
+	// NEEDS ARGUMENT TO ARECA IP LATER ON !!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+	//
 	cert, err := id.TLSCertificate()
 	if err != nil {
 		return err
@@ -151,17 +182,17 @@ func run(listenAddr, peerAddr, peerDeviceID string) error {
 
 	quicCfg := &quic.Config{}
 
-	// Create the UDP socket for incoming
-	udpAddr, err := net.ResolveUDPAddr("udp", listenAddr)
-	if err != nil {
-		return err
-	}
+	// // Create the UDP socket for incoming
+	// udpAddr, err := net.ResolveUDPAddr("udp", listenAddr)
+	// if err != nil {
+	// 	return err
+	// }
 
-	udpConn, err := net.ListenUDP("udp", udpAddr)
-	if err != nil {
-		return err
-	}
-	defer udpConn.Close()
+	// udpConn, err := net.ListenUDP("udp", udpAddr)
+	// if err != nil {
+	// 	return err
+	// }
+	// defer udpConn.Close()
 
 	// Create the QUIC transport and listener
 	tr := &quic.Transport{

@@ -13,6 +13,7 @@ type LocalDevice struct {
 	ArecaIP    string `json:"arecaip"` // Areca IP for each device on the overlay network
 	Username   string `json:"username"`
 	DeviceName string `json:"deviceName"`
+	Endpoint   string `json:"endpoint"` // Endpoint for device
 }
 
 const (
