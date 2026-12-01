@@ -57,13 +57,9 @@ func RegisterDevice(id identity.Identity, device *LocalDevice, accountID string)
 	device.Username = username
 	device.DeviceName = deviceName
 
-	var uri string
-
-	// ----------------------------
-	// ENTER DATABASE URI BELOW ...
-	// ----------------------------
+	// Get URI from os constant or from constant defined above in code
 	if uri = os.Getenv("MONGODB_URI"); uri == "" {
-		log.Fatal("You must set your 'MONGODB_URI' environment variable. See\n\t https://docs.mongodb.com/drivers/go/current/usage-examples/")
+		uri = MONGODB_URI
 	}
 
 	// Uses the SetServerAPIOptions() method to set the Stable API version to 1
